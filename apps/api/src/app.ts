@@ -19,6 +19,14 @@ import type { ProductService } from "./modules/products/service.js";
 import { registerAdminRoutes } from "./modules/admin/routes.js";
 import type { AdminService } from "./modules/admin/service.js";
 import type { AdminRepository } from "./modules/admin/repository.js";
+import { registerSearchRoutes } from "./modules/search/routes.js";
+import type { SearchService } from "./modules/search/service.js";
+import { registerCommerceRoutes, type CommerceRouteDeps } from "./modules/commerce/routes.js";
+import {
+  registerRecommendationRoutes,
+  type RecommendationDeps
+} from "./modules/recommendations/routes.js";
+import { registerChatRoutes, type ChatRouteDeps } from "./modules/chat/routes.js";
 
 export interface BuildAppOptions {
   env: AppEnv;
@@ -30,6 +38,10 @@ export interface BuildAppOptions {
   productService?: ProductService;
   adminService?: AdminService;
   adminRepoForDashboard?: Pick<AdminRepository, "getSellerDashboard">;
+  searchService?: SearchService;
+  commerceDeps?: CommerceRouteDeps;
+  recommendationDeps?: RecommendationDeps;
+  chatDeps?: ChatRouteDeps;
 }
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
@@ -38,6 +50,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       options.env.NODE_ENV === "test"
         ? false
         : buildLoggerOptions(options.env),
+    bodyLimit: 3 * 1024 * 1024,
+    trustProxy: options.env.NODE_ENV === "production",
     genReqId: () => ""
   });
 
@@ -71,6 +85,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       options.companyRepoForUploads,
       options.env
     );
+  }
+  if (options.searchService) {
+    await registerSearchRoutes(app, options.searchService);
+  }
+  if (options.commerceDeps) {
+    await registerCommerceRoutes(app, options.commerceDeps);
+  }
+  if (options.recommendationDeps) {
+    await registerRecommendationRoutes(app, options.recommendationDeps);
+  }
+  if (options.chatDeps) {
+    await registerChatRoutes(app, options.chatDeps);
   }
 
   app.get("/api/v1/openapi.json", async () => app.swagger());

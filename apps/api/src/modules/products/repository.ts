@@ -50,18 +50,19 @@ export function createProductRepository(db: AppDb) {
           taxRateBps: input.taxRateBps,
           status: "draft",
           minPricePaise,
-          hasInStock
+          hasInStock,
+          searchTsv: sql`setweight(to_tsvector('english', ${input.title}), 'A') || setweight(to_tsvector('english', ${input.brand}), 'B') || setweight(to_tsvector('english', ${input.description}), 'C')`
         })
         .returning();
       if (!product) {
         throw new Error("Failed to insert product");
       }
 
-      const variantDetails: Array<VariantRow & { availableQty: number; reservedQty: number }> = [];
-      for (const v of input.variants) {
-        const [variant] = await tx
-          .insert(schema.productVariants)
-          .values({
+      // Single batch insert for variants and inventory (no N+1 loop under bulk creates).
+      const insertedVariants = await tx
+        .insert(schema.productVariants)
+        .values(
+          input.variants.map((v) => ({
             productId: product.id,
             sku: v.sku,
             size: v.size ?? null,
@@ -69,18 +70,24 @@ export function createProductRepository(db: AppDb) {
             options: v.options,
             mrpPaise: v.mrpPaise,
             sellingPricePaise: v.sellingPricePaise
-          })
-          .returning();
-        if (!variant) {
-          throw new Error("Failed to insert variant");
-        }
-        await tx.insert(schema.inventory).values({
-          variantId: variant.id,
-          availableQty: v.stock,
+          }))
+        )
+        .returning();
+
+      const stockBySku = new Map(input.variants.map((v) => [v.sku, v.stock]));
+      const inventoryValues = insertedVariants.map((variant) => ({
+        variantId: variant.id,
+        availableQty: stockBySku.get(variant.sku) ?? 0,
+        reservedQty: 0
+      }));
+      await tx.insert(schema.inventory).values(inventoryValues);
+
+      const variantDetails: Array<VariantRow & { availableQty: number; reservedQty: number }> =
+        insertedVariants.map((variant) => ({
+          ...variant,
+          availableQty: stockBySku.get(variant.sku) ?? 0,
           reservedQty: 0
-        });
-        variantDetails.push({ ...variant, availableQty: v.stock, reservedQty: 0 });
-      }
+        }));
 
       return { product, variants: variantDetails, images: [], pendingRevision: null };
     });
@@ -235,7 +242,11 @@ export function createProductRepository(db: AppDb) {
   ): Promise<ProductRow | null> {
     const [row] = await db
       .update(schema.products)
-      .set({ ...patch, updatedAt: new Date() })
+      .set({
+        ...patch,
+        searchTsv: sql`setweight(to_tsvector('english', COALESCE(${patch.title ?? null}, ${schema.products.title})), 'A') || setweight(to_tsvector('english', COALESCE(${patch.brand ?? null}, ${schema.products.brand})), 'B') || setweight(to_tsvector('english', COALESCE(${patch.description ?? null}, ${schema.products.description})), 'C')`,
+        updatedAt: new Date()
+      })
       .where(eq(schema.products.id, productId))
       .returning();
     return row ?? null;
@@ -349,18 +360,13 @@ export function createProductRepository(db: AppDb) {
   }
 
   async function reorderImages(productId: string, orderedIds: string[]): Promise<ProductImageRow[]> {
+    const cases = orderedIds.map((id, idx) => sql`WHEN ${schema.productImages.id} = ${id} THEN ${idx}`);
     return db.transaction(async (tx) => {
-      for (let i = 0; i < orderedIds.length; i++) {
-        await tx
-          .update(schema.productImages)
-          .set({ sortOrder: i })
-          .where(
-            and(
-              eq(schema.productImages.id, orderedIds[i]!),
-              eq(schema.productImages.productId, productId)
-            )
-          );
-      }
+      await tx
+        .update(schema.productImages)
+        .set({ sortOrder: sql`CASE ${sql.join(cases, sql` `)} ELSE ${schema.productImages.sortOrder} END` })
+        .where(eq(schema.productImages.productId, productId));
+
       return tx
         .select()
         .from(schema.productImages)

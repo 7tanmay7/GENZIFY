@@ -68,14 +68,14 @@ export interface AuthServiceDeps {
 const VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
 const ADMIN_2FA_PENDING_TTL_SECONDS = 300;
-// Used to equalize response time when a login email does not exist
-let cachedDummyHash: string | null = null;
+// Cache the promise so concurrent unknown-email logins do not trigger duplicate Argon2 hashes.
+let dummyHashPromise: Promise<string> | null = null;
 
-async function getDummyHash(): Promise<string> {
-  if (!cachedDummyHash) {
-    cachedDummyHash = await hashPassword("dummy-timing-guard-password-never-matches");
+function getDummyHash(): Promise<string> {
+  if (!dummyHashPromise) {
+    dummyHashPromise = hashPassword("dummy-timing-guard-password-never-matches");
   }
-  return cachedDummyHash;
+  return dummyHashPromise;
 }
 
 function isPgUniqueViolation(err: unknown): boolean {

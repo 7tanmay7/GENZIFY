@@ -4,35 +4,36 @@ import type { AppDb } from "../auth/repository.js";
 
 export function createAdminRepository(db: AppDb) {
   async function getOverviewCounts() {
-    const [pendingCompanies] = await db
-      .select({ value: count() })
-      .from(schema.companies)
-      .where(and(eq(schema.companies.status, "pending"), isNull(schema.companies.deletedAt)));
-
-    const [pendingProducts] = await db
-      .select({ value: count() })
-      .from(schema.products)
-      .where(and(eq(schema.products.status, "pending_review"), isNull(schema.products.deletedAt)));
-
-    const [pendingRevisions] = await db
-      .select({ value: count() })
-      .from(schema.productRevisions)
-      .where(eq(schema.productRevisions.status, "pending"));
-
-    const [liveProducts] = await db
-      .select({ value: count() })
-      .from(schema.products)
-      .where(and(eq(schema.products.status, "live"), isNull(schema.products.deletedAt)));
-
-    const [totalUsers] = await db
-      .select({ value: count() })
-      .from(schema.users)
-      .where(isNull(schema.users.deletedAt));
-
-    const [openTickets] = await db
-      .select({ value: count() })
-      .from(schema.supportTickets)
-      .where(eq(schema.supportTickets.status, "open"));
+    const [
+      [pendingCompanies],
+      [pendingProducts],
+      [pendingRevisions],
+      [liveProducts],
+      [totalUsers],
+      [openTickets]
+    ] = await Promise.all([
+      db
+        .select({ value: count() })
+        .from(schema.companies)
+        .where(and(eq(schema.companies.status, "pending"), isNull(schema.companies.deletedAt))),
+      db
+        .select({ value: count() })
+        .from(schema.products)
+        .where(and(eq(schema.products.status, "pending_review"), isNull(schema.products.deletedAt))),
+      db
+        .select({ value: count() })
+        .from(schema.productRevisions)
+        .where(eq(schema.productRevisions.status, "pending")),
+      db
+        .select({ value: count() })
+        .from(schema.products)
+        .where(and(eq(schema.products.status, "live"), isNull(schema.products.deletedAt))),
+      db.select({ value: count() }).from(schema.users).where(isNull(schema.users.deletedAt)),
+      db
+        .select({ value: count() })
+        .from(schema.supportTickets)
+        .where(eq(schema.supportTickets.status, "open"))
+    ]);
 
     return {
       pendingCompanies: Number(pendingCompanies?.value ?? 0),
@@ -165,7 +166,10 @@ export function createAdminRepository(db: AppDb) {
 
         await tx
           .update(schema.products)
-          .set(patch)
+          .set({
+            ...patch,
+            searchTsv: sql`setweight(to_tsvector('english', COALESCE(${patch.title ?? null}, ${schema.products.title})), 'A') || setweight(to_tsvector('english', COALESCE(${patch.brand ?? null}, ${schema.products.brand})), 'B') || setweight(to_tsvector('english', COALESCE(${patch.description ?? null}, ${schema.products.description})), 'C')`
+          })
           .where(eq(schema.products.id, input.productId));
       }
 
@@ -307,46 +311,46 @@ export function createAdminRepository(db: AppDb) {
   }
 
   async function getSellerDashboard(companyId: string) {
-    const statusCounts = await db
-      .select({
-        status: schema.products.status,
-        count: count()
-      })
-      .from(schema.products)
-      .where(and(eq(schema.products.companyId, companyId), isNull(schema.products.deletedAt)))
-      .groupBy(schema.products.status);
-
-    const lowStockRows = await db
-      .select({
-        variantId: schema.productVariants.id,
-        productId: schema.productVariants.productId,
-        productTitle: schema.products.title,
-        sku: schema.productVariants.sku,
-        availableQty: schema.inventory.availableQty,
-        lowStockThreshold: schema.inventory.lowStockThreshold
-      })
-      .from(schema.inventory)
-      .innerJoin(
-        schema.productVariants,
-        eq(schema.productVariants.id, schema.inventory.variantId)
-      )
-      .innerJoin(schema.products, eq(schema.products.id, schema.productVariants.productId))
-      .where(
-        and(
-          eq(schema.products.companyId, companyId),
-          isNull(schema.products.deletedAt),
-          lte(schema.inventory.availableQty, schema.inventory.lowStockThreshold)
+    const [statusCounts, lowStockRows, [orderStats]] = await Promise.all([
+      db
+        .select({
+          status: schema.products.status,
+          count: count()
+        })
+        .from(schema.products)
+        .where(and(eq(schema.products.companyId, companyId), isNull(schema.products.deletedAt)))
+        .groupBy(schema.products.status),
+      db
+        .select({
+          variantId: schema.productVariants.id,
+          productId: schema.productVariants.productId,
+          productTitle: schema.products.title,
+          sku: schema.productVariants.sku,
+          availableQty: schema.inventory.availableQty,
+          lowStockThreshold: schema.inventory.lowStockThreshold
+        })
+        .from(schema.inventory)
+        .innerJoin(
+          schema.productVariants,
+          eq(schema.productVariants.id, schema.inventory.variantId)
         )
-      )
-      .limit(20);
-
-    const [orderStats] = await db
-      .select({
-        totalOrders: count(),
-        revenuePaise: sql<number>`COALESCE(SUM(${schema.sellerOrders.totalPaise}), 0)`
-      })
-      .from(schema.sellerOrders)
-      .where(eq(schema.sellerOrders.companyId, companyId));
+        .innerJoin(schema.products, eq(schema.products.id, schema.productVariants.productId))
+        .where(
+          and(
+            eq(schema.products.companyId, companyId),
+            isNull(schema.products.deletedAt),
+            lte(schema.inventory.availableQty, schema.inventory.lowStockThreshold)
+          )
+        )
+        .limit(20),
+      db
+        .select({
+          totalOrders: count(),
+          revenuePaise: sql<number>`COALESCE(SUM(${schema.sellerOrders.totalPaise}), 0)`
+        })
+        .from(schema.sellerOrders)
+        .where(eq(schema.sellerOrders.companyId, companyId))
+    ]);
 
     const byStatus: Record<string, number> = {};
     let totalProducts = 0;

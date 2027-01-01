@@ -44,7 +44,15 @@ const envSchema = z
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
-    SMTP_FROM: z.string().default("no-reply@genzify.local")
+    SMTP_FROM: z.string().default("no-reply@genzify.local"),
+
+    GEMINI_API_KEY: z.string().optional(),
+    GEMINI_CHAT_MODEL: z.string().optional(),
+    GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-2"),
+    GEMINI_EMBEDDING_DIM: z.coerce.number().int().min(128).max(3072).default(768),
+    CHAT_DAILY_COST_CAP_USD: z.coerce.number().positive().default(5),
+    CHAT_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).max(120).default(20),
+    CHAT_RATE_LIMIT_PER_DAY: z.coerce.number().int().min(1).max(1000).default(100)
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === "production") {

@@ -363,27 +363,29 @@ export function createCompanyRepository(db: AppDb) {
     ipAddress?: string | undefined;
     requestId?: string | undefined;
   }): Promise<void> {
-    await db.insert(schema.approvalEvents).values({
-      entityType: "company",
-      entityId: input.entityId,
-      actorId: input.actorId,
-      action: input.action,
-      reason: input.reason ?? null,
-      metadata: input.metadata ?? null
-    });
-    await db.insert(schema.auditLogs).values({
-      actorId: input.actorId,
-      actorRole: input.actorRole,
-      action: `company.${input.action}`,
-      entityType: "company",
-      entityId: input.entityId,
-      afterJson: {
+    await db.transaction(async (tx) => {
+      await tx.insert(schema.approvalEvents).values({
+        entityType: "company",
+        entityId: input.entityId,
+        actorId: input.actorId,
         action: input.action,
         reason: input.reason ?? null,
-        ...(input.metadata ?? {})
-      },
-      ipAddress: input.ipAddress ?? null,
-      requestId: input.requestId ?? null
+        metadata: input.metadata ?? null
+      });
+      await tx.insert(schema.auditLogs).values({
+        actorId: input.actorId,
+        actorRole: input.actorRole,
+        action: `company.${input.action}`,
+        entityType: "company",
+        entityId: input.entityId,
+        afterJson: {
+          action: input.action,
+          reason: input.reason ?? null,
+          ...(input.metadata ?? {})
+        },
+        ipAddress: input.ipAddress ?? null,
+        requestId: input.requestId ?? null
+      });
     });
   }
 

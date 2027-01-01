@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { createDb } from "@genzify/db";
 import { loadEnv } from "./config/env.js";
 import { createRedisClient } from "./config/redis.js";
+import { createRedisCache } from "./lib/cache.js";
 import { createSmtpEmailSender } from "./lib/email.js";
 import { createLocalPrivateStorageSigner } from "./lib/storage.js";
 import { createAuthRepository } from "./modules/auth/repository.js";
@@ -15,6 +16,11 @@ import { createProductRepository } from "./modules/products/repository.js";
 import { createProductService } from "./modules/products/service.js";
 import { createAdminRepository } from "./modules/admin/repository.js";
 import { createAdminService } from "./modules/admin/service.js";
+import { createSearchRepository } from "./modules/search/repository.js";
+import { createSearchService } from "./modules/search/service.js";
+import { createTestRazorpayAdapter } from "./lib/razorpay.js";
+import { createGeminiChatProvider } from "./lib/gemini.js";
+import { createCommerceRepository } from "./modules/commerce/repository.js";
 import { buildApp } from "./app.js";
 
 async function start(): Promise<void> {
@@ -55,6 +61,16 @@ async function start(): Promise<void> {
     productRepo
   });
 
+  const cache = createRedisCache(redis);
+  const searchRepo = createSearchRepository(dbHandle.db);
+  const searchService = createSearchService({ repo: searchRepo, cache });
+  const commerceRepo = createCommerceRepository(dbHandle.db);
+
+  const chatLlm =
+    env.GEMINI_API_KEY && env.GEMINI_CHAT_MODEL
+      ? createGeminiChatProvider({ apiKey: env.GEMINI_API_KEY, modelName: env.GEMINI_CHAT_MODEL })
+      : undefined;
+
   const app = await buildApp({
     env,
     authService,
@@ -64,6 +80,17 @@ async function start(): Promise<void> {
     productService,
     adminService,
     adminRepoForDashboard: adminRepo,
+    searchService,
+    recommendationDeps: { db: dbHandle.db, cache },
+    chatDeps: { db: dbHandle.db, searchService, env, llm: chatLlm },
+    commerceDeps: {
+      repo: commerceRepo,
+      companyRepo,
+      razorpay: createTestRazorpayAdapter(),
+      env,
+      razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET ?? "test-key-secret",
+      razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET ?? "test-webhook-secret"
+    },
     healthDeps: {
       checkDb: async () => {
         await dbHandle.db.execute(sql`SELECT 1`);

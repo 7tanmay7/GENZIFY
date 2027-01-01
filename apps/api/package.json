@@ -1,0 +1,42 @@
+{
+  "name": "@genzify/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/server.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.1.6",
+    "@fastify/cors": "11.4.3",
+    "@fastify/helmet": "13.2.1",
+    "@fastify/rate-limit": "11.3.1",
+    "@fastify/swagger": "9.10.0",
+    "@fastify/swagger-ui": "6.1.5",
+    "@genzify/db": "*",
+    "@genzify/shared": "*",
+    "argon2": "0.45.3",
+    "csv-parse": "7.0.3",
+    "dotenv": "18.0.10",
+    "fastify": "5.12.10",
+    "ioredis": "6.2.0",
+    "jose": "6.3.1",
+    "nodemailer": "11.4.1",
+    "otpauth": "9.6.0",
+    "pino": "10.4.0",
+    "sharp": "0.35.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "@types/nodemailer": "8.0.2",
+    "@types/supertest": "7.2.1",
+    "pino-pretty": "13.2.0",
+    "supertest": "7.3.2",
+    "tsx": "4.23.18"
+  }
+}

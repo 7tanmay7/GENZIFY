@@ -13,6 +13,7 @@
   "scripts": {
     "dev:api": "npm --workspace @genzify/api run dev",
     "build": "npm run build --workspaces --if-present",
+    "build:web": "npm --workspace @genzify/web run build",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "test": "npm run test --workspaces --if-present",
